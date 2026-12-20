@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kantor AI</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f0fdfa;color:#134e4a}
+header{background:linear-gradient(135deg,#0f766e,#115e59);color:#fff;padding:16px}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.9;font-size:13px}
+main{max-width:960px;margin:auto;padding:14px}
+.card{background:#fff;border:1px solid #ccfbf1;border-radius:14px;padding:14px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+input,select,textarea{width:100%;padding:11px;margin:6px 0;border:1px solid #99f6e4;border-radius:10px;font-size:15px}
+button{background:#0f766e;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-size:15px;cursor:pointer;margin:4px 4px 4px 0}
+button.alt{background:#e0f2f1;color:#115e59}button.danger{background:#b91c1c}
+.err{color:#b91c1c;font-weight:600}.ok{color:#047857;font-weight:600}
+.agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.agent{border-radius:12px;padding:12px;color:#fff}.agent b{display:block;font-size:16px}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.task{border:1px solid #ccfbf1;border-radius:10px;padding:10px;margin:8px 0;background:#f0fdfa}
+.task pre{white-space:pre-wrap;background:#fff;border-radius:8px;padding:8px;font-size:13px}
+.small{font-size:12px;color:#5f7a76}code{font-size:18px;font-weight:700;letter-spacing:1px}
+nav button{background:#134e4a} .hidden{display:none}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.agent .e{font-size:30px;display:inline-block;animation:bob 2.4s infinite}
+</style></head><body>
+<header><h1>🏢 <span id="officeName">Kantor AI</span></h1>
+<p>Orang lain bisa masuk dengan kode undangan dan ikut bekerja bersama AI Agent.</p></header>
+<main>
+<div class="card" id="installCard"><b>📱 Install di Android</b>
+<p class="small">Ketuk tombol Install, atau di Chrome ketuk menu ⋮ → <b>Install app / Tambahkan ke layar utama</b>. Setelah itu Kantor AI muncul seperti aplikasi biasa.</p>
+<button id="installBtn" class="hidden">Install Kantor AI</button></div>
+
+<div id="auth"></div>
+<div id="app" class="hidden">
+<nav>
+<button onclick="show('kerja')">💼 Papan Kerja</button>
+<button onclick="show('anggota')">👥 Anggota & Undangan</button>
+<button onclick="show('monitor')">📊 Monitoring</button>
+<button class="alt" onclick="logout()">Keluar</button>
+</nav>
+<p id="who" class="small"></p>
+
+<section id="tab-kerja">
+<div class="card"><h3>🤖 AI Agent di kantor ini</h3><div class="agents" id="agents"></div>
+<p class="small">Catatan jujur: AI Agent di aplikasi ini bekerja dengan template cerdas di dalam server (tanpa API AI eksternal), jadi hasilnya draf awal yang siap Anda poles, bukan jawaban AI online.</p></div>
+<div class="card"><h3>✍️ Beri tugas / arahan</h3>
+<input id="tTitle" placeholder="Judul tugas, mis. Buatkan caption promo hari ini">
+<textarea id="tDetail" rows="3" placeholder="Detail arahan untuk AI Agent / anggota (boleh kosong)"></textarea>
+<select id="tAssignee"></select>
+<button onclick="addTask()">Kirim Tugas / Arahan</button><span id="tMsg"></span></div>
+<div class="board" id="board"></div>
+</section>
+
+<section id="tab-anggota" class="hidden">
+<div class="card" id="inviteCard"><h3>✉️ Undang orang lain</h3>
+<p class="small">Buat kode undangan, lalu kirim pesan siap salin di bawah lewat WhatsApp/chat. Satu kode untuk satu orang.</p>
+<button onclick="makeInvite()">Buat Kode Undangan</button>
+<div id="invites"></div></div>
+<div class="card"><h3>👥 Anggota kantor</h3><div id="members"></div></div>
+</section>
+
+<section id="tab-monitor" class="hidden">
+<div class="card"><h3>📊 Monitoring aktivitas</h3><div id="activity"></div></div>
+</section>
+</div>
+</main>
+<script>
+let S=null, deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;
+ document.getElementById('installBtn').classList.remove('hidden');});
+document.getElementById('installBtn').onclick=async()=>{ if(deferredInstall){deferredInstall.prompt();} };
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,body){ const r=await fetch(path,{method:body?'POST':'GET',
+ headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||'Gagal'); return d; }
+function show(t){ for(const x of ['kerja','anggota','monitor'])
+ $('tab-'+x).classList.toggle('hidden',x!==t); }
+async function load(){ S=await api('/api/state');
+ if(S.office) $('officeName').textContent=S.office;
+ if(S.setup){ $('auth').innerHTML=`<div class="card"><h3>🏢 Buat Kantor (pemilik pertama)</h3>
+  <input id="aOffice" placeholder="Nama kantor, mis. Kantor AI Ikhwan">
+  <input id="aName" placeholder="Nama Anda (pemilik)">
+  <input id="aPw" type="password" placeholder="Kata sandi (min. 4 karakter)">
+  <button onclick="setup()">Buat Kantor & Masuk</button><p class="err" id="aErr"></p></div>`; return; }
+ if(!S.user){ $('auth').innerHTML=`
+  <div class="card"><h3>✉️ Masuk dengan Kode Undangan</h3>
+  <input id="jName" placeholder="Nama Anda">
+  <input id="jCode" placeholder="Kode undangan, mis. AB3D-9KLM" style="text-transform:uppercase">
+  <input id="jPw" type="password" placeholder="Buat kata sandi Anda (min. 4 karakter)">
+  <button onclick="join()">Gabung & Bekerja</button></div>
+  <div class="card"><h3>🔑 Sudah jadi anggota? Masuk lagi</h3>
+  <input id="lName" placeholder="Nama Anda">
+  <input id="lPw" type="password" placeholder="Kata sandi">
+  <button onclick="login()">Masuk</button><p class="err" id="aErr"></p></div>`; return; }
+ $('auth').innerHTML=''; $('app').classList.remove('hidden');
+ $('who').textContent=`Masuk sebagai ${S.user.name} (${S.user.role==='owner'?'Pemilik':'Anggota'})`;
+ $('agents').innerHTML=S.agents.map(a=>`<div class="agent" style="background:${a.color}">
+   <span class="e">${a.emoji}</span><b>${esc(a.name)}</b>${esc(a.role)}</div>`).join('');
+ $('tAssignee').innerHTML='<option value="Semua">Untuk: Semua anggota</option>'+
+   S.agents.map(a=>`<option value="${a.id}">🤖 ${esc(a.name)} — kerjakan sekarang</option>`).join('')+
+   S.members.map(m=>`<option value="${esc(m.name)}">👤 ${esc(m.name)}</option>`).join('');
+ const cols=[['baru','🆕 Baru'],['dikerjakan','🔨 Dikerjakan'],['selesai','✅ Selesai']];
+ $('board').innerHTML=cols.map(([k,label])=>`<div class="card"><h3>${label}</h3>`+
+   (S.tasks.filter(t=>t.status===k).map(t=>`<div class="task"><b>${esc(t.title)}</b>
+    <div class="small">Untuk: ${esc(t.assignee)} • dari ${esc(t.createdBy)} • ${new Date(t.at).toLocaleString('id-ID')}</div>
+    ${t.detail?`<div>${esc(t.detail)}</div>`:''}
+    ${t.result?`<pre>${esc(t.result)}</pre><button class="alt" onclick="copyText(this)" data-t="${esc(t.result)}">Salin hasil</button>`:''}
+    <div>${cols.filter(c=>c[0]!==k).map(c=>`<button class="alt" onclick="setStatus('${t.id}','${c[0]}')">${c[1]}</button>`).join('')}
+    <button class="danger" onclick="delTask('${t.id}')">Hapus</button></div></div>`).join('')||'<p class="small">Kosong</p>')+'</div>').join('');
+ $('inviteCard').style.display=S.user.role==='owner'?'':'none';
+ $('invites').innerHTML=(S.invites||[]).map(i=>`<div class="task"><code>${esc(i.code)}</code>
+   <button class="alt" onclick="copyInvite('${esc(i.code)}')">Salin pesan undangan</button>
+   <button class="danger" onclick="revoke('${esc(i.code)}')">Cabut</button></div>`).join('');
+ $('members').innerHTML=S.members.map(m=>`<div class="task"><b>${esc(m.name)}</b>
+   (${m.role==='owner'?'Pemilik':'Anggota'})<div class="small">Terakhir aktif:
+   ${m.lastActive?new Date(m.lastActive).toLocaleString('id-ID'):'-'} • Kontribusi: ${m.contributions}</div>
+   ${S.user.role==='owner'&&m.role!=='owner'?`<button class="danger" onclick="removeMember('${m.id}')">Keluarkan</button>`:''}</div>`).join('');
+ $('activity').innerHTML=S.activity.map(a=>`<div class="task"><b>${esc(a.user)}</b> ${esc(a.text)}
+   <div class="small">${new Date(a.at).toLocaleString('id-ID')}</div></div>`).join('')||'<p class="small">Belum ada aktivitas</p>';
+}
+function err(e){ const el=$('aErr'); if(el) el.textContent=e.message; else alert(e.message); }
+async function setup(){ try{ await api('/api/setup',{office:$('aOffice').value,name:$('aName').value,password:$('aPw').value}); load(); }catch(e){err(e)} }
+async function join(){ try{ await api('/api/join',{name:$('jName').value,code:$('jCode').value,password:$('jPw').value}); load(); }catch(e){err(e)} }
+async function login(){ try{ await api('/api/login',{name:$('lName').value,password:$('lPw').value}); load(); }catch(e){err(e)} }
+async function logout(){ await api('/api/logout',{}); location.reload(); }
+async function makeInvite(){ const d=await api('/api/invite',{}); await load(); copyInvite(d.code,true); }
+function copyInvite(code,silent){ const msg=`Halo! Kamu diundang masuk ${S.office}. Buka ${location.origin} lalu pilih "Masuk dengan Kode Undangan", isi nama kamu dan kode ini: ${code}. Di Android bisa diinstall: menu ⋮ di Chrome → Install app.`;
+ navigator.clipboard?.writeText(msg); if(!silent) alert('Pesan undangan tersalin. Tempel di WhatsApp/chat.'); }
+async function revoke(code){ await api('/api/invite/revoke',{code}); load(); }
+async function removeMember(id){ if(confirm('Keluarkan anggota ini?')){ await api('/api/member/remove',{id}); load(); } }
+async function addTask(){ try{ await api('/api/task',{title:$('tTitle').value,detail:$('tDetail').value,assignee:$('tAssignee').value});
+ $('tTitle').value='';$('tDetail').value='';$('tMsg').innerHTML='<span class="ok">Terkirim ✓</span>'; load(); }
+ catch(e){ $('tMsg').innerHTML='<span class="err">'+esc(e.message)+'</span>'; } }
+async function setStatus(id,status){ await api('/api/task/status',{id,status}); load(); }
+async function delTask(id){ if(confirm('Hapus tugas ini?')){ try{await api('/api/task/delete',{id});load();}catch(e){alert(e.message)} } }
+function copyText(btn){ navigator.clipboard?.writeText(btn.dataset.t); btn.textContent='Tersalin ✓'; }
+load();
+</script></body></html>
