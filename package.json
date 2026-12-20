@@ -1,0 +1,8 @@
+{
+  "name": "kantor-ai",
+  "version": "1.0.0",
+  "description": "Kantor AI publik: PWA installable di Android, kode undangan, papan tugas bersama, AI Agent template cerdas lokal, anggota, monitoring.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
